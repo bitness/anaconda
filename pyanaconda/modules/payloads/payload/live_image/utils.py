@@ -15,6 +15,7 @@
 # License and may only be used or replicated with the express permission of
 # Red Hat, Inc.
 #
+import glob
 import tarfile
 
 from pyanaconda.anaconda_loggers import get_module_logger
@@ -33,6 +34,19 @@ def get_kernel_version_list_from_tar(tarfile_path):
     kernel_version_list = [
         n.split("/")[-1][8:] for n in names
         if "boot/vmlinuz-" in n and "-rescue-" not in n
+    ]
+
+    sort_kernel_version_list(kernel_version_list)
+    return kernel_version_list
+
+
+def get_kernel_version_list_from_root(root_path):
+    names = glob.glob(root_path + "/boot/vmlinuz-*")
+
+    # Strip out vmlinuz- from the names
+    kernel_version_list = [
+        n.split("/")[-1][8:] for n in names
+        if "-rescue-" not in n
     ]
 
     sort_kernel_version_list(kernel_version_list)
