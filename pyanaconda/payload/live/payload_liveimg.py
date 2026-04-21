@@ -32,6 +32,7 @@ from pyanaconda.core.constants import (
     INSTALL_TREE,
     NETWORK_CONNECTION_TIMEOUT,
     PAYLOAD_TYPE_LIVE_IMAGE,
+    FSA_SUFFIX,
     TAR_SUFFIX,
     THREAD_LIVE_PROGRESS,
 )
@@ -93,6 +94,11 @@ class LiveImagePayload(BaseLivePayload):
     def is_tarfile(self):
         """ Return True if the url ends with a tar suffix """
         return any(self.data.liveimg.url.endswith(suffix) for suffix in TAR_SUFFIX)
+
+    @property
+    def is_fsafile(self):
+        """ Return True if the url ends with an FSArchiver suffix """
+        return any(self.data.liveimg.url.endswith(suffix) for suffix in FSA_SUFFIX)
 
     def _setup_url_image(self):
         """ Check to make sure the url is available and estimate the space

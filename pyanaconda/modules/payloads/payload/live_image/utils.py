@@ -19,7 +19,7 @@ import glob
 import tarfile
 
 from pyanaconda.anaconda_loggers import get_module_logger
-from pyanaconda.core.constants import TAR_SUFFIX
+from pyanaconda.core.constants import FSA_SUFFIX, TAR_SUFFIX
 from pyanaconda.core.payload import ProxyString, ProxyStringError
 from pyanaconda.modules.payloads.base.utils import sort_kernel_version_list
 
@@ -75,3 +75,7 @@ def get_proxies_from_option(proxy_option):
 def url_target_is_tarfile(url):
     """Does the url point to a tarfile?"""
     return any(url.endswith(suffix) for suffix in TAR_SUFFIX)
+
+def url_target_is_fsafile(url):
+    """Does the url point to an FSArchiver archive?"""
+    return any(url.endswith(suffix) for suffix in FSA_SUFFIX)
