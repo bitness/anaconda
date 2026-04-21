@@ -22,6 +22,19 @@ from pyanaconda.modules.common.task import Task
 
 log = get_module_logger(__name__)
 
+exclude_globs = [
+    "./dev/*",
+    "./proc/*",
+    "./tmp/*",
+    "./sys/*",
+    "./run/*",
+    "./boot/*rescue*",
+    "./boot/loader",
+    "./boot/efi/loader",
+    "./etc/machine-id",
+    "./etc/machine-info",
+]
+
 
 class InstallFromTarTask(Task):
     """Task to install the payload from tarball."""
@@ -38,13 +51,12 @@ class InstallFromTarTask(Task):
     def run(self):
         """Run installation of the payload from a tarball."""
         cmd = "tar"
+        args = []
+        for pattern in exclude_globs:
+            args.extend(["--exclude", pattern])
         # preserve: ACL's, xattrs, and SELinux context
-        args = ["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
-                "--exclude", "./dev/*", "--exclude", "./proc/*", "--exclude", "./tmp/*",
-                "--exclude", "./sys/*", "--exclude", "./run/*", "--exclude", "./boot/*rescue*",
-                "--exclude", "./boot/loader", "--exclude", "./boot/efi/loader",
-                "--exclude", "./etc/machine-id", "--exclude", "./etc/machine-info",
-                "-xaf", self._tarfile_path, "-C", self._dest_path]
+        args.extend(["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
+                "-xaf", self._tarfile_path, "-C", self._dest_path])
         try:
             rc = execWithRedirect(cmd, args)
         except (OSError, RuntimeError) as e:

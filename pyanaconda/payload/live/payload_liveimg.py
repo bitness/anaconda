@@ -51,6 +51,18 @@ log = get_packaging_logger()
 
 __all__ = ["LiveImagePayload"]
 
+exclude_globs = [
+    "./dev/*",
+    "./proc/*",
+    "./tmp/*",
+    "./sys/*",
+    "./run/*",
+    "./boot/*rescue*",
+    "./boot/loader",
+    "./boot/efi/loader",
+    "./etc/machine-id",
+    "./etc/machine-info",
+]
 
 class LiveImagePayload(BaseLivePayload):
     """ Install using a live filesystem image from the network """
@@ -279,14 +291,19 @@ class LiveImagePayload(BaseLivePayload):
             self.source_size = source.f_frsize * (source.f_blocks - source.f_bfree)
 
     def install(self):
-        """ Install the payload if it is a tar.
+        """ Install the payload if it is a recognized archive type.
             Otherwise fall back to rsync of INSTALL_TREE
         """
         # If it doesn't look like a tarfile use the super's install()
-        if not self.is_tarfile:
+        if self.is_tarfile:
+            self.install_tar()
+        else:
             super().install()
-            return
 
+    def install_tar(self):
+        """ Install the payload if it is a tar.
+            Otherwise fall back to rsync of INSTALL_TREE
+        """
         # Use 2x the archive's size to estimate the size of the install
         # This is used to drive the progress display
         self.source_size = os.stat(self.image_path)[stat.ST_SIZE] * 2
@@ -297,13 +314,12 @@ class LiveImagePayload(BaseLivePayload):
                                      target=self.progress))
 
         cmd = "tar"
+        args = []
+        for pattern in exclude_globs:
+            args.extend(["--exclude", pattern])
         # preserve: ACL's, xattrs, and SELinux context
-        args = ["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
-                "--exclude", "./dev/*", "--exclude", "./proc/*", "--exclude", "./tmp/*",
-                "--exclude", "./sys/*", "--exclude", "./run/*", "--exclude", "./boot/*rescue*",
-                "--exclude", "./boot/loader", "--exclude", "./boot/efi/loader",
-                "--exclude", "./etc/machine-id", "--exclude", "./etc/machine-info",
-                "-xaf", self.image_path, "-C", conf.target.system_root]
+        args.extend(["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
+                "-xaf", self.image_path, "-C", conf.target.system_root])
         try:
             rc = util.execWithRedirect(cmd, args)
         except (OSError, RuntimeError) as e:
