@@ -29,6 +29,7 @@ from pyanaconda.modules.common.task import Task
 from pyanaconda.modules.payloads.payload.live_image.utils import (
     get_local_image_path_from_url,
     get_proxies_from_option,
+    url_target_is_fsafile,
     url_target_is_tarfile,
 )
 from pyanaconda.payload.utils import mount, unmount
@@ -189,7 +190,7 @@ class SetupInstallationSourceImageTask(Task):
         if self._checksum:
             self._check_image_sum(self._image_path, self._checksum)
 
-        if not url_target_is_tarfile(self._url):
+        if not url_target_is_tarfile(self._url) and not url_target_is_fsafile(self._url):
             self._mount_image(self._image_path, self._image_mount_point)
 
         log.debug("Source image file path: %s", self._image_path)
@@ -220,7 +221,7 @@ class TeardownInstallationSourceImageTask(Task):
 
     def run(self):
         """Run tear down of installation source image."""
-        if not url_target_is_tarfile(self._url):
+        if not url_target_is_tarfile(self._url) and not url_target_is_fsafile(self._url):
             unmount(self._image_mount_point, raise_exc=True)
             # FIXME: Payload and LiveOS stuff
             # FIXME: do we need a task for this?

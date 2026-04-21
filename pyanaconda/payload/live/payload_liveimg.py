@@ -17,6 +17,7 @@
 #
 import glob
 import hashlib
+import multiprocessing
 import os
 import stat
 from threading import Lock
@@ -39,6 +40,7 @@ from pyanaconda.core.constants import (
 from pyanaconda.core.i18n import _
 from pyanaconda.core.payload import ProxyString, ProxyStringError
 from pyanaconda.modules.payloads.payload.live_image.utils import (
+    get_kernel_version_list_from_root,
     get_kernel_version_list_from_tar,
 )
 from pyanaconda.payload import utils as payload_utils
@@ -249,7 +251,7 @@ class LiveImagePayload(BaseLivePayload):
                 raise PayloadInstallError("Checksum of image does not match")
 
         # If this looks like a tarfile, skip trying to mount it
-        if self.is_tarfile:
+        if self.is_tarfile or self.is_fsafile:
             return
 
         # Work around inability to move shared filesystems.
@@ -300,15 +302,16 @@ class LiveImagePayload(BaseLivePayload):
         """ Install the payload if it is a recognized archive type.
             Otherwise fall back to rsync of INSTALL_TREE
         """
-        # If it doesn't look like a tarfile use the super's install()
+        # If it doesn't look like a tarfile or FSArchiver archive use the super's install()
         if self.is_tarfile:
             self.install_tar()
+        elif self.is_fsafile:
+            self.install_fsa()
         else:
             super().install()
 
     def install_tar(self):
         """ Install the payload if it is a tar.
-            Otherwise fall back to rsync of INSTALL_TREE
         """
         # Use 2x the archive's size to estimate the size of the install
         # This is used to drive the progress display
@@ -326,6 +329,47 @@ class LiveImagePayload(BaseLivePayload):
         # preserve: ACL's, xattrs, and SELinux context
         args.extend(["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
                 "-xaf", self.image_path, "-C", conf.target.system_root])
+        try:
+            rc = util.execWithRedirect(cmd, args)
+        except (OSError, RuntimeError) as e:
+            msg = None
+            err = str(e)
+            log.error(err)
+        else:
+            err = None
+            msg = "%s exited with code %d" % (cmd, rc)
+            log.info(msg)
+
+        if err:
+            raise PayloadInstallError(err or msg)
+
+        # Wait for progress thread to finish
+        with self.pct_lock:
+            self.pct = 100
+        threadMgr.wait(THREAD_LIVE_PROGRESS)
+
+    def install_fsa(self):
+        """ Install the payload if it is an FSArchiver archive.
+        """
+        # Use 2x the archive's size to estimate the size of the install
+        # This is used to drive the progress display
+        self.source_size = os.stat(self.image_path)[stat.ST_SIZE] * 2
+
+        self.pct_lock = Lock()
+        self.pct = 0
+        threadMgr.add(AnacondaThread(name=THREAD_LIVE_PROGRESS,
+                                     target=self.progress))
+
+        cpu_count = multiprocessing.cpu_count()
+
+        cmd = "fsarchiver"
+        args = ["-j{}".format(cpu_count),
+                "restdir",
+                self.image_path,
+                conf.target.system_root,
+                ]
+        for pattern in exclude_globs:
+            args.extend(["--exclude", pattern])
         try:
             rc = util.execWithRedirect(cmd, args)
         except (OSError, RuntimeError) as e:
@@ -373,17 +417,19 @@ class LiveImagePayload(BaseLivePayload):
 
     @property
     def kernel_version_list(self):
-        # If it doesn't look like a tarfile use the super's kernel_version_list
-        if not self.is_tarfile:
+        # If it doesn't look like a tarfile or FSArchiver archive use the super's kernel_version_list
+        if not self.is_tarfile and not self.is_fsafile:
             return super().kernel_version_list
 
         if self._kernel_version_list:
             return self._kernel_version_list
 
         # Cache a list of the kernels (the tar payload may be cleaned up on subsequent calls)
-        if not os.path.exists(self.image_path):
-            raise PayloadInstallError("kernel_version_list: missing tar payload")
-
-        self._kernel_version_list = get_kernel_version_list_from_tar(self.image_path)
+        if self.is_tarfile:
+            if not os.path.exists(self.image_path):
+                raise PayloadInstallError("kernel_version_list: missing tar payload")
+            self._kernel_version_list = get_kernel_version_list_from_tar(self.image_path)
+        elif self.is_fsafile:
+            self._kernel_version_list = get_kernel_version_list_from_root(conf.target.system_root)
 
         return self._kernel_version_list

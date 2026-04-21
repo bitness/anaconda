@@ -15,6 +15,8 @@
 # License and may only be used or replicated with the express permission of
 # Red Hat, Inc.
 #
+import multiprocessing
+
 from pyanaconda.anaconda_loggers import get_module_logger
 from pyanaconda.core.util import execWithRedirect
 from pyanaconda.modules.common.errors.payload import InstallError
@@ -57,6 +59,46 @@ class InstallFromTarTask(Task):
         # preserve: ACL's, xattrs, and SELinux context
         args.extend(["--numeric-owner", "--selinux", "--acls", "--xattrs", "--xattrs-include", "*",
                 "-xaf", self._tarfile_path, "-C", self._dest_path])
+        try:
+            rc = execWithRedirect(cmd, args)
+        except (OSError, RuntimeError) as e:
+            msg = None
+            err = str(e)
+            log.error(err)
+        else:
+            err = None
+            msg = "%s exited with code %d" % (cmd, rc)
+            log.info(msg)
+
+        if err:
+            raise InstallError(err or msg)
+
+
+class InstallFromFsaTask(Task):
+    """Task to install the payload from FSArchiver archive."""
+
+    def __init__(self, fsafile_path, dest_path):
+        super().__init__()
+        self._fsafile_path = fsafile_path
+        self._dest_path = dest_path
+
+    @property
+    def name(self):
+        return "Install the payload from an FSArchiver archive"
+
+    def run(self):
+        """Run installation of the payload from an FSArchiver archive."""
+        cpu_count = multiprocessing.cpu_count()
+
+        cmd = "fsarchiver"
+        args = ["-j{}".format(cpu_count),
+                "restdir",
+                self._fsafile_path,
+                self._dest_path,
+                ]
+        for pattern in exclude_globs:
+            args.extend(["--exclude", pattern])
+
         try:
             rc = execWithRedirect(cmd, args)
         except (OSError, RuntimeError) as e:
